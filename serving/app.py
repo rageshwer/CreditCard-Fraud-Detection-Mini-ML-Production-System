@@ -7,7 +7,7 @@ from pathlib import Path
 import joblib
 import numpy as np
 import pandas as pd
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI
 
 from serving.schemas import PredictionResponse, TransactionRequest
 from src.data_pipeline import FEATURE_COLUMNS, add_features
@@ -47,14 +47,14 @@ def on_startup() -> None:
 
 def _heuristic_fallback_prob(req: TransactionRequest) -> float:
     score = 0.02
-    if req.amount > 2500:
+    if req.amount > 2500.0:
         score += 0.25
-    if req.txn_velocity_1h >= 6:
+    if req.velocity_last_24h >= 8:
+        score += 0.25
+    if req.foreign_transaction == 1 and req.location_mismatch == 1:
         score += 0.30
-    if req.foreign_txn_flag == 1 and req.card_present_flag == 0:
-        score += 0.25
-    if req.distance_from_home_km > 500:
-        score += 0.15
+    if req.device_trust_score < 35.0:
+        score += 0.20
     return float(min(max(score, 0.0), 0.99))
 
 

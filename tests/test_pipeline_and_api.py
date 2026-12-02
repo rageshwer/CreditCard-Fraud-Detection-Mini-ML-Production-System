@@ -1,4 +1,6 @@
 from pathlib import Path
+import numpy as np
+import pandas as pd
 from fastapi.testclient import TestClient
 
 from serving.app import app
@@ -6,8 +8,28 @@ from src.data_pipeline import prepare_datasets
 from src.train import train_models
 
 
+def _make_sample_csv(csv_path: Path, n_rows: int = 200) -> Path:
+    rng = np.random.default_rng(123)
+    df = pd.DataFrame(
+        {
+            "transaction_id": [f"TXN_{i:05d}" for i in range(n_rows)],
+            "amount": np.round(rng.uniform(5.0, 2500.0, size=n_rows), 2),
+            "transaction_hour": rng.integers(0, 24, size=n_rows),
+            "merchant_category": rng.choice(["grocery", "electronics", "travel", "dining"], size=n_rows),
+            "foreign_transaction": rng.integers(0, 2, size=n_rows),
+            "location_mismatch": rng.integers(0, 2, size=n_rows),
+            "device_trust_score": np.round(rng.uniform(10.0, 99.0, size=n_rows), 1),
+            "velocity_last_24h": rng.integers(0, 15, size=n_rows),
+            "cardholder_age": rng.integers(20, 70, size=n_rows),
+            "is_fraud": rng.choice([0, 1], size=n_rows, p=[0.95, 0.05]),
+        }
+    )
+    df.to_csv(csv_path, index=False)
+    return csv_path
+
+
 def test_end_to_end_training_and_api(tmp_path: Path):
-    data_file = tmp_path / "txns.csv"
+    data_file = _make_sample_csv(tmp_path / "sample_fraud.csv")
     art_dir = tmp_path / "artifacts"
     prepare_datasets(data_file, art_dir)
     cfg = train_models(data_file, art_dir)
@@ -22,13 +44,13 @@ def test_end_to_end_training_and_api(tmp_path: Path):
             json={
                 "transaction_id": "T_100",
                 "amount": 85.0,
-                "hour_of_day": 14,
-                "txn_velocity_1h": 1,
-                "distance_from_home_km": 4.5,
-                "foreign_txn_flag": 0,
-                "card_present_flag": 1,
+                "transaction_hour": 14,
+                "velocity_last_24h": 2,
+                "foreign_transaction": 0,
+                "location_mismatch": 0,
+                "device_trust_score": 88.5,
+                "cardholder_age": 31,
                 "merchant_category": "grocery",
-                "channel": "chip",
             },
         )
         assert valid_resp.status_code == 200

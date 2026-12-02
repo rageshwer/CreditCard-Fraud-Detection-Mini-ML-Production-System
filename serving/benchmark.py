@@ -4,10 +4,23 @@ import json
 import time
 from pathlib import Path
 import numpy as np
+import pandas as pd
 from fastapi.testclient import TestClient
 
-from serving.app import app
 from predict_batch import run_batch_scoring
+from serving.app import app
+
+
+def _resolve_input_csv(data_dir: Path) -> Path:
+    test_set = data_dir / "test_set.csv"
+    if test_set.exists():
+        return test_set
+    candidates = [
+        p for p in sorted(data_dir.glob("*.csv")) if not p.name.endswith("_predictions.csv")
+    ]
+    if not candidates:
+        raise FileNotFoundError(f"No input CSV found in {data_dir}")
+    return candidates[0]
 
 
 def benchmark_api(n_warmup: int = 20, n_requests: int = 250) -> dict:
@@ -15,13 +28,13 @@ def benchmark_api(n_warmup: int = 20, n_requests: int = 250) -> dict:
         "transaction_id": "BENCH_001",
         "timestamp": "2026-02-10T02:15:00",
         "amount": 1450.0,
-        "hour_of_day": 2,
-        "txn_velocity_1h": 5,
-        "distance_from_home_km": 320.0,
-        "foreign_txn_flag": 1,
-        "card_present_flag": 0,
+        "transaction_hour": 2,
+        "velocity_last_24h": 9,
+        "foreign_transaction": 1,
+        "location_mismatch": 1,
+        "device_trust_score": 28.5,
+        "cardholder_age": 34,
         "merchant_category": "electronics",
-        "channel": "ecommerce",
     }
     latencies_ms = []
     with TestClient(app) as client:
@@ -44,14 +57,14 @@ def benchmark_api(n_warmup: int = 20, n_requests: int = 250) -> dict:
     }
 
 
-def benchmark_batch(data_path: Path, artifacts_dir: Path) -> dict:
+def benchmark_batch(input_csv: Path, artifacts_dir: Path) -> dict:
     out_path = artifacts_dir / "benchmark_batch_out.csv"
     t0 = time.perf_counter()
-    run_batch_scoring(data_path, out_path, artifacts_dir)
+    run_batch_scoring(input_csv, out_path, artifacts_dir)
     elapsed = max(time.perf_counter() - t0, 1e-6)
-    import pandas as pd
-    n_rows = len(pd.read_csv(data_path))
+    n_rows = len(pd.read_csv(input_csv))
     return {
+        "batch_input_file": input_csv.name,
         "batch_rows": int(n_rows),
         "batch_elapsed_sec": round(elapsed, 4),
         "batch_throughput_records_per_sec": round(n_rows / elapsed, 2),
@@ -60,9 +73,10 @@ def benchmark_batch(data_path: Path, artifacts_dir: Path) -> dict:
 
 if __name__ == "__main__":
     base_dir = Path(__file__).resolve().parent.parent
+    batch_input = _resolve_input_csv(base_dir / "data")
     summary = {
         "online_api": benchmark_api(),
-        "batch_cli": benchmark_batch(base_dir / "data" / "transactions.csv", base_dir / "artifacts"),
+        "batch_cli": benchmark_batch(batch_input, base_dir / "artifacts"),
     }
     (base_dir / "artifacts" / "benchmark_summary.json").write_text(json.dumps(summary, indent=2))
     print(json.dumps(summary, indent=2))

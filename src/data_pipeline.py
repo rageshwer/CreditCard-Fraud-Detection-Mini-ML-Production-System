@@ -1,9 +1,10 @@
 """
-
+This python script loads the CC Fraud dataset, splits it into train and test datasets, process and engineer any required
+features.
 """
-#====================================================================================================================
-# Importing Libraries
-#====================================================================================================================
+#===============================================================================================================================
+# Importing required libraries:
+#===============================================================================================================================
 from __future__ import annotations
 from pathlib import Path
 import joblib
@@ -13,115 +14,96 @@ from sklearn.compose import ColumnTransformer
 from sklearn.impute import SimpleImputer
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
-#====================================================================================================================
-# 
-#====================================================================================================================
+#===============================================================================================================================
+# Categorizing the features present in the dataset:
+#===============================================================================================================================
 NUMERIC_FEATURES = [
     "amount",
-    "log_amount",
-    "hour_of_day",
-    "txn_velocity_1h",
-    "distance_from_home_km",
-    "foreign_txn_flag",
-    "card_present_flag",
+    "log_amount",               # created later
+    "transaction_hour",
+    "velocity_last_24h",
+    "foreign_transaction",
+    "location_mismatch",
+    "device_trust_score",
+    "cardholder_age",
 ]
-CATEGORICAL_FEATURES = ["merchant_category", "channel"]
+CATEGORICAL_FEATURES = ["merchant_category"]
 FEATURE_COLUMNS = NUMERIC_FEATURES + CATEGORICAL_FEATURES
 TARGET_COLUMN = "is_fraud"
 ID_COLUMN = "transaction_id"
-TIME_COLUMN = "timestamp"
+TIME_COLUMN = "event_time"      # created later
 
-#====================================================================================================================
-#====================================================================================================================
-def generate_synthetic_fraud_data(
-    output_path: Path, n_rows: int = 15000, seed: int = 42
-) -> pd.DataFrame:
-    rng = np.random.default_rng(seed)
-    start_ts = pd.Timestamp("2026-01-01 00:00:00")
-    # Inter-arrival times in seconds (chronological order)
-    step_seconds = rng.integers(5, 120, size=n_rows)
-    timestamps = start_ts + pd.to_timedelta(np.cumsum(step_seconds), unit="s")
+#===============================================================================================================================
+# Functions to load, split and process the dataset:
+#===============================================================================================================================
+def load_raw_dataset(data_path: Path) -> pd.DataFrame:
+    '''
+    This methods loads the dataset via the given path.
+    '''
+    if not data_path.exists():
+        raise FileNotFoundError(
+            f"Dataset not found at {data_path}. Place the downloaded 10,000-row CSV there first.")
 
-    categories = ["grocery", "electronics", "travel", "dining", "online_retail", "atm"]
-    channels = ["chip", "contactless", "ecommerce", "swipe"]
-
-    merchant_category = rng.choice(
-        categories, size=n_rows, p=[0.24, 0.14, 0.12, 0.20, 0.22, 0.08]
-    )
-    channel = rng.choice(channels, size=n_rows, p=[0.35, 0.25, 0.30, 0.10])
-    amount = np.round(rng.lognormal(mean=3.6, sigma=1.15, size=n_rows), 2)
-    amount = np.clip(amount, 1.0, 15000.0)
-    hour_of_day = timestamps.hour.to_numpy()
-    txn_velocity_1h = rng.poisson(lam=1.8, size=n_rows) + (
-        (hour_of_day < 5).astype(int) * rng.integers(0, 4, size=n_rows)
-    )
-    distance_from_home_km = np.round(
-        rng.exponential(scale=14.0, size=n_rows), 2
-    )
-    foreign_txn_flag = (rng.random(n_rows) < 0.07).astype(int)
-    card_present_flag = (channel != "ecommerce").astype(int)
-
-    # Risk score designed to produce ~0.7% realistic fraud imbalance
-    logit = (
-        -6.8
-        + 0.00045 * amount
-        + 0.42 * txn_velocity_1h
-        + 0.018 * distance_from_home_km
-        + 1.15 * foreign_txn_flag
-        - 0.75 * card_present_flag
-        + np.where(merchant_category == "electronics", 0.55, 0.0)
-        + np.where(merchant_category == "travel", 0.45, 0.0)
-        + np.where(hour_of_day < 5, 0.65, 0.0)
-    )
-    probs = 1.0 / (1.0 + np.exp(-logit))
-    is_fraud = (rng.random(n_rows) < probs).astype(int)
-
-    df = pd.DataFrame(
-        {
-            ID_COLUMN: [f"TXN_{i:07d}" for i in range(n_rows)],
-            TIME_COLUMN: timestamps,
-            "amount": amount,
-            "hour_of_day": hour_of_day,
-            "txn_velocity_1h": txn_velocity_1h,
-            "distance_from_home_km": distance_from_home_km,
-            "foreign_txn_flag": foreign_txn_flag,
-            "card_present_flag": card_present_flag,
-            "merchant_category": merchant_category,
-            "channel": channel,
-            TARGET_COLUMN: is_fraud,
-        }
-    )
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    df.to_csv(output_path, index=False)
+    df = pd.read_csv(data_path)
     return df
 
 
+def build_chronological_order(df: pd.DataFrame) -> pd.DataFrame:
+    '''
+    This method creates a event_time column so that the dataset can be ordered according to the time the event/txn
+    happened. This creates a chronological split between train and test data to avoid any future data leakage
+    while training the model.
+    Since the dataset does not provide with any date or timestamp column, if we order the data according to the 
+    transaction_hour, then an early transaction from next day could come first. So, to avoid this the dataset is 
+    ordered in the way the transactions were present.
+    '''
+    ordered = df.copy()
+    ordered["_row_idx"] = np.arange(len(ordered))
+    ordered = ordered.sort_values("_row_idx", kind="mergesort").drop(columns=["_row_idx"])
+    return ordered.reset_index(drop=True)
+
+
 def add_features(df: pd.DataFrame) -> pd.DataFrame:
+    '''
+    This method checks for the data type present in each column and type casts it into correct format.
+    The log_amount column is created to compensate for the skewness in the txn amount. The merchant
+    category column is cleaned with empty columns being filled with "unknown".
+    '''
     out = df.copy()
-    safe_amount = np.clip(pd.to_numeric(out["amount"], errors="coerce"), a_min=0.0, a_max=None)
+    amount = pd.to_numeric(out.get("amount"), errors="coerce")
+    # Clipping the amount lower value to 0, to avoid any -ve value noise.
+    safe_amount = np.clip(amount, a_min=0.0, a_max=None)
     out["amount"] = safe_amount
-    out["log_amount"] = np.log1p(safe_amount)
-    if TIME_COLUMN in out.columns:
-        ts = pd.to_datetime(out[TIME_COLUMN], errors="coerce")
-        out["hour_of_day"] = out["hour_of_day"].fillna(ts.dt.hour).fillna(12).astype(int)
-    for col in ["txn_velocity_1h", "distance_from_home_km", "foreign_txn_flag", "card_present_flag"]:
-        out[col] = pd.to_numeric(out[col], errors="coerce")
-    for col in CATEGORICAL_FEATURES:
-        out[col] = out[col].fillna("unknown").astype(str)
+    out["log_amount"] = np.log1p(safe_amount.fillna(0.0)).where(safe_amount.notna(), np.nan)
+
+    for col in [
+        "transaction_hour",
+        "velocity_last_24h",
+        "foreign_transaction",
+        "location_mismatch",
+        "device_trust_score",
+        "cardholder_age",
+    ]:
+        out[col] = pd.to_numeric(out.get(col), errors="coerce")
+
+    if "merchant_category" not in out.columns:
+        out["merchant_category"] = "unknown"
+    out["merchant_category"] = out["merchant_category"].fillna("unknown").astype(str).str.strip()
+    out.loc[out["merchant_category"] == "", "merchant_category"] = "unknown"
+
     return out
 
 
 def chronological_split(
     df: pd.DataFrame, train_frac: float = 0.70, val_frac: float = 0.15
 ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
-    ordered = df.sort_values(TIME_COLUMN, kind="mergesort").reset_index(drop=True)
-    n = len(ordered)
+    n = len(df)
     train_end = int(n * train_frac)
     val_end = int(n * (train_frac + val_frac))
     return (
-        ordered.iloc[:train_end].copy(),
-        ordered.iloc[train_end:val_end].copy(),
-        ordered.iloc[val_end:].copy(),
+        df.iloc[:train_end].copy(),
+        df.iloc[train_end:val_end].copy(),
+        df.iloc[val_end:].copy(),
     )
 
 
@@ -148,14 +130,13 @@ def build_preprocessor() -> ColumnTransformer:
 
 
 def prepare_datasets(data_path: Path, artifacts_dir: Path):
-    if not data_path.exists():
-        df = generate_synthetic_fraud_data(data_path)
-    else:
-        df = pd.read_csv(data_path)
+    raw_df = load_raw_dataset(data_path)
+    ordered_df = build_chronological_order(raw_df)
+    feat_df = add_features(ordered_df)
 
-    df_feat = add_features(df)
-    train_df, val_df, test_df = chronological_split(df_feat)
+    train_df, val_df, test_df = chronological_split(feat_df)
 
+    # Fit preprocessing strictly on the training set to prevent data leakage
     preprocessor = build_preprocessor()
     X_train = preprocessor.fit_transform(train_df[FEATURE_COLUMNS])
     X_val = preprocessor.transform(val_df[FEATURE_COLUMNS])
@@ -167,14 +148,31 @@ def prepare_datasets(data_path: Path, artifacts_dir: Path):
 
     artifacts_dir.mkdir(parents=True, exist_ok=True)
     joblib.dump(preprocessor, artifacts_dir / "preprocessor.joblib")
+
     train_df.to_parquet(artifacts_dir / "train_processed.parquet", index=False)
     val_df.to_parquet(artifacts_dir / "val_processed.parquet", index=False)
     test_df.to_parquet(artifacts_dir / "test_processed.parquet", index=False)
 
+    # Export held-out test set CSV (without target label for batch scoring demos)
+    test_scoring_cols = [c for c in [ID_COLUMN] + FEATURE_COLUMNS if c in test_df.columns]
+    test_df[test_scoring_cols].to_csv(data_path.parent / "test_set.csv", index=False)
+
     return (X_train, y_train), (X_val, y_val), (X_test, y_test), preprocessor
 
-
+#===============================================================================================================================
+#===============================================================================================================================
 if __name__ == "__main__":
     base_dir = Path(__file__).resolve().parent.parent
-    prepare_datasets(base_dir / "data" / "transactions.csv", base_dir / "artifacts")
-    print("Data pipeline completed and artifacts saved.")
+    # Update filename below if your downloaded CSV has a different name in data/
+    csv_file = base_dir / "data" / "credit_card_fraud_10k.csv"
+    if not csv_file.exists():
+        csv_files = sorted((base_dir / "data").glob("*.csv"))
+        csv_files = [p for p in csv_files if p.name != "test_set.csv" and not p.name.endswith("_predictions.csv")]
+        if csv_files:
+            csv_file = csv_files[0]
+
+    (X_tr, y_tr), (X_va, y_va), (X_te, y_te), _ = prepare_datasets(csv_file, base_dir / "artifacts")
+    print(
+        f"Loaded {csv_file.name} | Train: {X_tr.shape} (fraud={y_tr.mean():.4f}), "
+        f"Val: {X_va.shape} (fraud={y_va.mean():.4f}), Test: {X_te.shape} (fraud={y_te.mean():.4f})"
+    )
