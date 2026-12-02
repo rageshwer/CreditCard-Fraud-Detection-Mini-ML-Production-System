@@ -1,4 +1,8 @@
+# A slim debian/ubuntu image
 FROM python:3.12-slim
+
+# Updating packages and installing libgomp1 for our LightGBM model
+RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 && rm -rf /var/lib/apt/lists/*
 
 # Set the working directory inside the container
 WORKDIR /app
