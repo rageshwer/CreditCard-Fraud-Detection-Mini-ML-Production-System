@@ -1,5 +1,10 @@
+"""
+This script evaluates the trained models on the held out test set. The evaluation.json is stored in the artifacts/ dir.
+"""
+#===============================================================================================================================
+# Importing required libraries:
+#===============================================================================================================================
 from __future__ import annotations
-
 import json
 from pathlib import Path
 import joblib
@@ -11,22 +16,29 @@ from sklearn.metrics import (
     precision_score,
     recall_score,
 )
-
 from src.data_pipeline import prepare_datasets
-
-
+#===============================================================================================================================
+# Method for evaluation:
+#===============================================================================================================================
 def evaluate_on_test(data_path: Path, artifacts_dir: Path) -> dict:
+    '''
+    This method also uses the prepare_datasets function from the pipeline.py to make this script self contained. This takes 
+    input the dataset and the artifacts (config, baseline and primary model) and stores the evaluation.json in artifacts.
+    '''
     _, _, (X_test, y_test), _ = prepare_datasets(data_path, artifacts_dir)
     config = json.loads((artifacts_dir / "model_config.json").read_text())
     baseline = joblib.load(artifacts_dir / "baseline_model.joblib")
     model = joblib.load(artifacts_dir / "fraud_model.joblib")
 
+    # Baseline LogReg probabilities and prediction based on tuned threshold:
     base_prob = baseline.predict_proba(X_test)[:, 1]
     base_pred = (base_prob >= config["baseline_threshold"]).astype(int)
 
+    # Primary LightGBM probabilities and prediction:
     lgb_prob = model.predict_proba(X_test)[:, 1]
     lgb_pred = (lgb_prob >= config["decision_threshold"]).astype(int)
 
+    # Confusion matrix for lgbm:
     tn, fp, fn, tp = confusion_matrix(y_test, lgb_pred, labels=[0, 1]).ravel()
 
     report = {
@@ -50,7 +62,9 @@ def evaluate_on_test(data_path: Path, artifacts_dir: Path) -> dict:
     (artifacts_dir / "test_evaluation.json").write_text(json.dumps(report, indent=2))
     return report
 
-
+#===============================================================================================================================
+# Executing main:
+#===============================================================================================================================
 if __name__ == "__main__":
     base_dir = Path(__file__).resolve().parent.parent
-    print(json.dumps(evaluate_on_test(base_dir / "data" / "transactions.csv", base_dir / "artifacts"), indent=2))
+    print(json.dumps(evaluate_on_test(base_dir / "data" / "cc_fraud.csv", base_dir / "artifacts"), indent=2))
