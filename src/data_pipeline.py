@@ -97,6 +97,10 @@ def add_features(df: pd.DataFrame) -> pd.DataFrame:
 def chronological_split(
     df: pd.DataFrame, train_frac: float = 0.70, val_frac: float = 0.15
 ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    '''
+    This method splits the dataset into train and val split. The test set is the remaining 15% of the dataset 
+    from the end of val set to end of dataset.
+    '''
     n = len(df)
     train_end = int(n * train_frac)
     val_end = int(n * (train_frac + val_frac))
@@ -108,9 +112,12 @@ def chronological_split(
 
 
 def build_preprocessor() -> ColumnTransformer:
+    '''
+    This method handles the preprocessing steps : imputing, scaling and encoding(cat cols).
+    '''
     numeric_transformer = Pipeline(
         steps=[
-            ("imputer", SimpleImputer(strategy="median")),
+            ("imputer", SimpleImputer(strategy="median")),      # we use median imputer as it is robust to outliers and noise
             ("scaler", StandardScaler()),
         ]
     )
@@ -130,6 +137,10 @@ def build_preprocessor() -> ColumnTransformer:
 
 
 def prepare_datasets(data_path: Path, artifacts_dir: Path):
+    '''
+    This is the final method that calls all above functions to create the final clean and processed datasets and 
+    store them in artifacts/ dir.
+    '''
     raw_df = load_raw_dataset(data_path)
     ordered_df = build_chronological_order(raw_df)
     feat_df = add_features(ordered_df)
@@ -146,9 +157,11 @@ def prepare_datasets(data_path: Path, artifacts_dir: Path):
     y_val = val_df[TARGET_COLUMN].astype(int).to_numpy()
     y_test = test_df[TARGET_COLUMN].astype(int).to_numpy()
 
+    # Dumping (saving) the preprocessor in artifacts dir:
     artifacts_dir.mkdir(parents=True, exist_ok=True)
     joblib.dump(preprocessor, artifacts_dir / "preprocessor.joblib")
 
+    # Saving train, val and test datasets(parquet) in artifacts dir
     train_df.to_parquet(artifacts_dir / "train_processed.parquet", index=False)
     val_df.to_parquet(artifacts_dir / "val_processed.parquet", index=False)
     test_df.to_parquet(artifacts_dir / "test_processed.parquet", index=False)
@@ -160,16 +173,11 @@ def prepare_datasets(data_path: Path, artifacts_dir: Path):
     return (X_train, y_train), (X_val, y_val), (X_test, y_test), preprocessor
 
 #===============================================================================================================================
+# Executing the script:
 #===============================================================================================================================
 if __name__ == "__main__":
     base_dir = Path(__file__).resolve().parent.parent
-    # Update filename below if your downloaded CSV has a different name in data/
-    csv_file = base_dir / "data" / "credit_card_fraud_10k.csv"
-    if not csv_file.exists():
-        csv_files = sorted((base_dir / "data").glob("*.csv"))
-        csv_files = [p for p in csv_files if p.name != "test_set.csv" and not p.name.endswith("_predictions.csv")]
-        if csv_files:
-            csv_file = csv_files[0]
+    csv_file = base_dir / "data" / "cc_fraud.csv"
 
     (X_tr, y_tr), (X_va, y_va), (X_te, y_te), _ = prepare_datasets(csv_file, base_dir / "artifacts")
     print(
