@@ -8,8 +8,8 @@ uv pip install -r requirements.txt
 python -m src.data_pipeline
 python -m src.train
 python -m src.evaluate
-python -m tests.predict_batch --input data/test_set.csv --output data/test_predictions.csv
+python -m tests.predict_batch
 python -m serving.benchmark
-pytest -q
+python -m pytest -q
 
 uvicorn serving.app:app --reload --port 8000

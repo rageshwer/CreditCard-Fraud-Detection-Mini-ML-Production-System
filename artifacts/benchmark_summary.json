@@ -1,0 +1,14 @@
+{
+  "online_api": {
+    "api_requests_measured": 250,
+    "latency_ms_p50": 10.385,
+    "latency_ms_p95": 12.446,
+    "latency_ms_p99": 13.718
+  },
+  "batch_cli": {
+    "batch_input_file": "test_set.csv",
+    "batch_rows": 1500,
+    "batch_elapsed_sec": 0.0511,
+    "batch_throughput_records_per_sec": 29381.76
+  }
+}

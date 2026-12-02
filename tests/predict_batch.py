@@ -4,10 +4,9 @@ the End-of-day/hourly fraud review queues, retroactive transaction audits, risk-
 files where immediate sub-second response at checkout isn't required and saves transaction_id, fraud_probability, is_fraud_pred, 
 and threshold_used to an output CSV (data/test_predictions.csv) and logs execution status.
 
-The throughput is calculated in serving/benchmark.py
+The online path (API serving using /predict) is done in the test_pipeline_and_api.py 
 
-The online path (API serving using /predict and its benchmarking where p95/p99 latency matters) is done in the test_pipeline_and_api.py 
-and serving/benchmark.py
+serving/benchmark.py calculates the throughput and latency for corresponding batch and online api call.
 """
 #===============================================================================================================================
 # Importing Libraries:

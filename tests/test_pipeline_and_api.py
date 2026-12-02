@@ -1,14 +1,26 @@
+"""
+This is the test script that checks the whole data pipeline including the data cleaning, processing, splitting, 
+model prediction and api calls. We generate a sample dataset to be sent over the full pipeline from loading to api call.
+This is executed automatically via pytest library.
+"""
+#===============================================================================================================================
+# Importing required libraries:
+#===============================================================================================================================
 from pathlib import Path
 import numpy as np
 import pandas as pd
 from fastapi.testclient import TestClient
-
 from serving.app import app
 from src.data_pipeline import prepare_datasets
 from src.train import train_models
-
+#===============================================================================================================================
+# Test methods:
+#===============================================================================================================================
 
 def _make_sample_csv(csv_path: Path, n_rows: int = 200) -> Path:
+    '''
+    This method generates a sample test csv for testing purpose only in the temp path created by pytest.
+    '''
     rng = np.random.default_rng(123)
     df = pd.DataFrame(
         {
@@ -29,12 +41,16 @@ def _make_sample_csv(csv_path: Path, n_rows: int = 200) -> Path:
 
 
 def test_end_to_end_training_and_api(tmp_path: Path):
+    '''
+    This is the unit test method that iterates over the full pipeline and checks if everything executes as intended.
+    '''
     data_file = _make_sample_csv(tmp_path / "sample_fraud.csv")
     art_dir = tmp_path / "artifacts"
     prepare_datasets(data_file, art_dir)
     cfg = train_models(data_file, art_dir)
     assert 0.05 <= cfg["decision_threshold"] <= 0.90
 
+    # API testing
     with TestClient(app) as client:
         health = client.get("/health")
         assert health.status_code == 200

@@ -1,6 +1,6 @@
 """
 This python script loads the CC Fraud dataset, splits it into train and test datasets, process and engineer any required
-features.
+features. This stores the partitioned datasets and preprocessor in the artifacts/ dir for later use. 
 """
 #===============================================================================================================================
 # Importing required libraries:

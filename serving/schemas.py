@@ -1,12 +1,15 @@
-from __future__ import annotations
+"""
+This is a helper script that holds the pydantic validation classes for verifying the schemas
+during api calls.
+"""
 
+from __future__ import annotations
 from typing import Literal, Optional
 from pydantic import BaseModel, Field
 
-
+# Schema for the test id (row)  that needs to be checked for fraud/not fraud:
 class TransactionRequest(BaseModel):
     transaction_id: str = Field(..., min_length=1, max_length=64)
-    timestamp: Optional[str] = Field(default="2026-02-01T12:00:00")
     amount: float = Field(..., gt=0.0, le=1_000_000.0)
     transaction_hour: int = Field(..., ge=0, le=23)
     velocity_last_24h: int = Field(..., ge=0, le=10_000)
@@ -16,7 +19,7 @@ class TransactionRequest(BaseModel):
     cardholder_age: int = Field(..., ge=18, le=120)
     merchant_category: str = Field(..., min_length=1, max_length=40)
 
-
+# Schema for the response df to be sent:
 class PredictionResponse(BaseModel):
     transaction_id: str
     fraud_probability: float = Field(..., ge=0.0, le=1.0)
