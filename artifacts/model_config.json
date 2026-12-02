@@ -1,0 +1,22 @@
+{
+  "primary_model": "lightgbm",
+  "decision_threshold": 0.05,
+  "baseline_threshold": 0.8800000000000001,
+  "scale_pos_weight": 60.94690265486726,
+  "validation_metrics": {
+    "baseline_logistic_regression": {
+      "threshold": 0.8800000000000001,
+      "val_f1_fraud": 0.5172413793103449,
+      "val_precision_fraud": 0.38461538461538464,
+      "val_recall_fraud": 0.7894736842105263,
+      "val_pr_auc": 0.5682644136806476
+    },
+    "primary_lightgbm": {
+      "threshold": 0.05,
+      "val_f1_fraud": 1.0,
+      "val_precision_fraud": 1.0,
+      "val_recall_fraud": 1.0,
+      "val_pr_auc": 0.9999999999999998
+    }
+  }
+}
