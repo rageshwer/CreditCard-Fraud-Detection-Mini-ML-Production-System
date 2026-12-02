@@ -166,7 +166,9 @@ def prepare_datasets(data_path: Path, artifacts_dir: Path):
     val_df.to_parquet(artifacts_dir / "val_processed.parquet", index=False)
     test_df.to_parquet(artifacts_dir / "test_processed.parquet", index=False)
 
-    # Export held-out test set CSV (without target label for batch scoring demos)
+    '''
+    Here, we export the held out test set as csv for batch prediction testing. (Explained in prdict_batch.py)
+    '''
     test_scoring_cols = [c for c in [ID_COLUMN] + FEATURE_COLUMNS if c in test_df.columns]
     test_df[test_scoring_cols].to_csv(data_path.parent / "test_set.csv", index=False)
 

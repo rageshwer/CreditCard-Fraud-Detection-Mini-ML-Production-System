@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 from fastapi.testclient import TestClient
 
-from predict_batch import run_batch_scoring
+from tests.predict_batch import run_batch_scoring
 from serving.app import app
 
 
